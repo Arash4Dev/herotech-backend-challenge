@@ -12,6 +12,7 @@ use GuzzleHttp\Psr7\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\TestCase;
 
 /**
@@ -30,10 +31,9 @@ use Tests\TestCase;
  *   CONCURRENCY_TEST_USERS=200      # Override N for multi-user test
  *   CONCURRENCY_TEST_URL=http://nginx
  *
- * @group concurrency-http
- *
  * @see Requirements 2.2, 2.3, 2.4, 5.2, 5.3
  */
+#[Group('concurrency-http')]
 class ConcurrencyHttpTest extends TestCase
 {
     private string $baseUrl;

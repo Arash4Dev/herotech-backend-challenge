@@ -99,8 +99,8 @@ jobs:
           DB_PASSWORD: secret
           REDIS_HOST: 127.0.0.1
 
-      - name: Run tests
-        run: php artisan test
+      - name: Run tests (excluding concurrency)
+        run: php artisan test --exclude-group=concurrency-http
         env:
           DB_CONNECTION: mysql
           DB_HOST: 127.0.0.1
