@@ -131,8 +131,10 @@ jobs:
       - name: Install dependencies
         run: docker compose exec -T app composer install --prefer-dist --no-progress --no-interaction
 
-      - name: Generate app key
-        run: docker compose exec -T app php artisan key:generate
+      - name: Prepare environment
+        run: |
+          docker compose exec -T app cp .env.example .env
+          docker compose exec -T app php artisan key:generate --force
 
       - name: Run migrations and seed
         run: docker compose exec -T app php artisan migrate:fresh --seed
