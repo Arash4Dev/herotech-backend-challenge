@@ -1,5 +1,8 @@
 .PHONY: up down build test lint lint-check stan migrate seed shell fresh load-test load-test-seed help demo
 
+# Docker Compose command (override with DC=docker-compose if needed)
+DC ?= docker compose
+
 # Default target
 help:
 	@echo "Event Reservation System - Available Commands"
@@ -25,52 +28,52 @@ help:
 
 # Docker commands
 up:
-	docker-compose up -d
+	$(DC) up -d
 
 down:
-	docker-compose down
+	$(DC) down
 
 build:
-	docker-compose build --no-cache
+	$(DC) build --no-cache
 
 # Development commands
 test:
-	docker-compose exec app php artisan test --exclude-group=concurrency-http
+	$(DC) exec app php artisan test --exclude-group=concurrency-http
 
 test-all:
-	docker-compose exec app php artisan test --exclude-group=concurrency-http
-	docker-compose exec app ./vendor/bin/phpunit --configuration=phpunit-concurrency.xml
+	$(DC) exec app php artisan test --exclude-group=concurrency-http
+	$(DC) exec app ./vendor/bin/phpunit --configuration=phpunit-concurrency.xml
 
 test-concurrency:
-	docker-compose exec app ./vendor/bin/phpunit --configuration=phpunit-concurrency.xml
+	$(DC) exec app ./vendor/bin/phpunit --configuration=phpunit-concurrency.xml
 
 test-concurrency-full:
-	docker-compose exec -e CONCURRENCY_TEST_USERS=200 app ./vendor/bin/phpunit --configuration=phpunit-concurrency.xml
+	$(DC) exec -e CONCURRENCY_TEST_USERS=200 app ./vendor/bin/phpunit --configuration=phpunit-concurrency.xml
 
 lint:
-	docker-compose exec app ./vendor/bin/pint
+	$(DC) exec app ./vendor/bin/pint
 
 lint-check:
-	docker-compose exec app ./vendor/bin/pint --test
+	$(DC) exec app ./vendor/bin/pint --test
 
 stan:
-	docker-compose exec app ./vendor/bin/phpstan analyse
+	$(DC) exec app ./vendor/bin/phpstan analyse
 
 migrate:
-	docker-compose exec app php artisan migrate
+	$(DC) exec app php artisan migrate
 
 seed:
-	docker-compose exec app php artisan db:seed
+	$(DC) exec app php artisan db:seed
 
 fresh:
-	docker-compose exec app php artisan migrate:fresh --seed
+	$(DC) exec app php artisan migrate:fresh --seed
 
 shell:
-	docker-compose exec app bash
+	$(DC) exec app bash
 
 # Load testing
 load-test-seed:
-	docker-compose exec app php artisan db:seed --class=LoadTestSeeder
+	$(DC) exec app php artisan db:seed --class=LoadTestSeeder
 	./tests/load/load_test.sh
 
 load-test:
@@ -78,13 +81,13 @@ load-test:
 
 # Consistency verification
 verify:
-	docker-compose exec app php artisan reservations:verify-consistency
+	$(DC) exec app php artisan reservations:verify-consistency
 
 # Install dependencies (first time setup)
 install:
-	docker-compose exec app composer install
-	docker-compose exec app php artisan key:generate
-	docker-compose exec app php artisan migrate --seed
+	$(DC) exec app composer install
+	$(DC) exec app php artisan key:generate
+	$(DC) exec app php artisan migrate --seed
 
 # Full verification demo (one-command proof)
 demo:
@@ -93,19 +96,19 @@ demo:
 	@echo "=========================================="
 	@echo ""
 	@echo "[1/5] Running migrations..."
-	docker-compose exec app php artisan migrate:fresh --seed
+	$(DC) exec app php artisan migrate:fresh --seed
 	@echo ""
 	@echo "[2/5] Running lint check..."
-	docker-compose exec app ./vendor/bin/pint --test
+	$(DC) exec app ./vendor/bin/pint --test
 	@echo ""
 	@echo "[3/5] Running static analysis..."
-	docker-compose exec app ./vendor/bin/phpstan analyse
+	$(DC) exec app ./vendor/bin/phpstan analyse
 	@echo ""
 	@echo "[4/5] Running unit/feature tests..."
-	docker-compose exec app php artisan test --exclude-group=concurrency-http
+	$(DC) exec app php artisan test --exclude-group=concurrency-http
 	@echo ""
 	@echo "[5/5] Running consistency verification..."
-	docker-compose exec app php artisan reservations:verify-consistency
+	$(DC) exec app php artisan reservations:verify-consistency
 	@echo ""
 	@echo "=========================================="
 	@echo "✅ All checks passed!"

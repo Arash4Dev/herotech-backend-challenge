@@ -197,7 +197,7 @@ if ($lock->get()) {
 
 **Command**: 
 ```bash
-docker-compose exec -e CONCURRENCY_TEST_USERS=200 app ./vendor/bin/phpunit --configuration=phpunit-concurrency.xml
+docker compose exec -e CONCURRENCY_TEST_USERS=200 app ./vendor/bin/phpunit --configuration=phpunit-concurrency.xml
 ```
 
 ---
@@ -293,7 +293,7 @@ TTL:    86400 seconds (24 hours)
 | SQLite for unit tests | Some MySQL constraints enforced via service layer | Fast test execution |
 | MySQL for concurrency tests | Slower but accurate | Tests real locking behavior |
 | Per-user rate limiting only | No per-IP protection | Simplicity, out of scope |
-| Single PUBLISHED status | No draft/canceled events | Scope limitation |
+| Lifecycle ساده (PUBLISHED/CANCELED) | بدون DRAFT/ARCHIVED و مدیریت چرخه‌عمر پیشرفته | محدودیت دامنه چالش |
 
 ---
 

@@ -20,7 +20,7 @@
 # Option 2: Manual steps
 make up && make demo
 CONCURRENCY_TEST_USERS=200 make test-concurrency-full
-docker-compose exec app php artisan reservations:verify-consistency
+docker compose exec app php artisan reservations:verify-consistency
 ```
 
 ## What to Run (Detailed)
@@ -33,7 +33,7 @@ make up && make demo
 CONCURRENCY_TEST_USERS=200 make test-concurrency-full
 
 # 3. Consistency verification
-docker-compose exec app php artisan reservations:verify-consistency
+docker compose exec app php artisan reservations:verify-consistency
 ```
 
 ---
@@ -111,7 +111,7 @@ Starting consistency verification...
 | SQLite for unit tests | Some MySQL constraints enforced via service layer | Fast test execution (~40s) |
 | MySQL for concurrency tests | Slower but accurate | Tests real InnoDB locking behavior |
 | Per-user rate limiting only | No per-IP protection | Simplicity, out of scope |
-| Single PUBLISHED status | No draft/canceled events | Scope limitation |
+| Lifecycle ساده (PUBLISHED/CANCELED) | بدون DRAFT/ARCHIVED و مدیریت چرخه‌عمر پیشرفته | محدودیت دامنه چالش |
 
 ## Out of Scope
 

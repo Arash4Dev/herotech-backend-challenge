@@ -54,7 +54,7 @@ app/
 │   ├── Middleware/
 │   │   ├── RequestIdMiddleware.php
 │   │   ├── IdempotencyMiddleware.php
-│   │   └── ForceJsonResponse.php
+│   │   └── ForceJsonResponseMiddleware.php
 │   ├── Requests/
 │   │   ├── StoreEventRequest.php
 │   │   └── StoreReservationRequest.php

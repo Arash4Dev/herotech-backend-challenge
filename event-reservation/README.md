@@ -2,7 +2,7 @@
 
 > **Spec/Docs Version: v1.0 (locked)**
 
-[![CI](https://github.com/YOUR_USERNAME/event-reservation/actions/workflows/ci.yml/badge.svg)](https://github.com/YOUR_USERNAME/event-reservation/actions/workflows/ci.yml)
+[![CI](https://github.com/Arash4Dev/herotech-backend-challenge/actions/workflows/ci.yml/badge.svg)](https://github.com/Arash4Dev/herotech-backend-challenge/actions/workflows/ci.yml)
 
 A Laravel-based event reservation system with **Zero Oversell Guarantee** - the number of confirmed reservations will never exceed event capacity, even under heavy concurrent load.
 
@@ -96,8 +96,8 @@ See [docs/openapi.yaml](docs/openapi.yaml) for full API specification with examp
 
 ```bash
 make test
-# or
-docker-compose exec app php artisan test --exclude-group=concurrency-http
+# یا دستی:
+docker compose exec app php artisan test --exclude-group=concurrency-http
 ```
 
 **Result**: ~150 tests, ~40 seconds
@@ -131,7 +131,7 @@ make test-all
 ```bash
 make verify
 # or
-docker-compose exec app php artisan reservations:verify-consistency
+docker compose exec app php artisan reservations:verify-consistency
 ```
 
 ## `make demo` - One Command Verification

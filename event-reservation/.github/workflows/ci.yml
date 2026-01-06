@@ -110,28 +110,28 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Build and start services
-        run: docker-compose up -d --build
+        run: docker compose up -d --build
 
       - name: Wait for services to be healthy
         run: |
           echo "Waiting for MySQL..."
-          timeout 60 bash -c 'until docker-compose exec -T mysql mysqladmin ping -h localhost -u root -psecret --silent; do sleep 2; done'
+          timeout 60 bash -c 'until docker compose exec -T mysql mysqladmin ping -h localhost -u root -psecret --silent; do sleep 2; done'
           echo "Waiting for Redis..."
-          timeout 30 bash -c 'until docker-compose exec -T redis redis-cli ping | grep -q PONG; do sleep 2; done'
+          timeout 30 bash -c 'until docker compose exec -T redis redis-cli ping | grep -q PONG; do sleep 2; done'
           echo "All services healthy!"
 
       - name: Install dependencies
-        run: docker-compose exec -T app composer install --prefer-dist --no-progress --no-interaction
+        run: docker compose exec -T app composer install --prefer-dist --no-progress --no-interaction
 
       - name: Generate app key
-        run: docker-compose exec -T app php artisan key:generate
+        run: docker compose exec -T app php artisan key:generate
 
       - name: Run migrations and seed
-        run: docker-compose exec -T app php artisan migrate:fresh --seed
+        run: docker compose exec -T app php artisan migrate:fresh --seed
 
       - name: Run concurrency tests
-        run: docker-compose exec -T app php artisan test --group=concurrency
+        run: docker compose exec -T app php artisan test --group=concurrency
 
       - name: Stop services
         if: always()
-        run: docker-compose down -v
+        run: docker compose down -v
