@@ -1,0 +1,870 @@
+openapi: 3.0.3
+info:
+  title: Event Reservation System API
+  description: |
+    **Spec/Docs Version: v1.0 (locked)**
+    
+    سیستم مدیریت رویداد و رزرو شرکت‌کنندگان با تضمین Zero Oversell.
+    
+    ## Key Features
+    - **Zero Oversell Guarantee**: تعداد رزروهای تاییدشده هرگز از ظرفیت بیشتر نمی‌شود
+    - **Idempotency Support**: پشتیبانی از Idempotency-Key برای جلوگیری از رزرو تکراری (فقط برای reserve endpoint)
+    - **Rate Limiting**: محدودیت نرخ درخواست برای جلوگیری از سوءاستفاده
+    
+    ## Authentication
+    استفاده از Laravel Sanctum با Bearer Token.
+    
+    ## Idempotency
+    - فقط برای `POST /events/{id}/reservations` پشتیبانی می‌شود
+    - Header: `Idempotency-Key` (1-256 کاراکتر، alphanumeric + dash/underscore)
+    - TTL: 24 ساعت
+    - در صورت replay، header `X-Idempotency-Replayed: true` برگردانده می‌شود
+    
+    ## Rate Limits
+    | Endpoint | Limit |
+    |----------|-------|
+    | POST /events/{id}/reservations | 10/min per user |
+    | POST /reservations/{id}/cancel | 10/min per user |
+    | GET endpoints | 60/min per user |
+    
+    ## Error Codes
+    | Code | HTTP Status | Description |
+    |------|-------------|-------------|
+    | EVENT_NOT_FOUND | 404 | رویداد یافت نشد |
+    | EVENT_FULL | 409 | ظرفیت رویداد پر شده |
+    | RESERVATION_EXISTS | 409 | کاربر قبلاً رزرو کرده |
+    | RESERVATION_NOT_FOUND | 404 | رزرو یافت نشد |
+    | ALREADY_CANCELED | 409 | رزرو قبلاً لغو شده |
+    | FORBIDDEN | 403 | دسترسی غیرمجاز |
+    | VALIDATION_ERROR | 422 | خطای اعتبارسنجی |
+    | UNAUTHORIZED | 401 | احراز هویت نشده |
+    | RATE_LIMITED | 429 | محدودیت نرخ درخواست |
+    | SERVICE_UNHEALTHY | 503 | سرویس در دسترس نیست |
+    | INTERNAL_ERROR | 500 | خطای داخلی سرور |
+    
+    ## Out of Scope
+    - Role-based access control (RBAC) - هر کاربر احراز هویت شده می‌تواند event ایجاد کند
+    - Event status lifecycle (فقط PUBLISHED)
+    - Per-IP rate limiting
+  version: 1.0.0
+  contact:
+    name: API Support
+  license:
+    name: MIT
+
+servers:
+  - url: http://localhost/api/v1
+    description: Local Development
+  - url: http://nginx/api/v1
+    description: Docker Development
+
+tags:
+  - name: Health
+    description: Health check endpoints
+  - name: Events
+    description: Event management
+  - name: Reservations
+    description: Reservation management
+
+paths:
+  /health:
+    get:
+      tags:
+        - Health
+      summary: Health Check
+      description: Check MySQL and Redis connectivity
+      operationId: healthCheck
+      responses:
+        '200':
+          description: All services healthy
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/X-Request-ID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthyResponse'
+              example:
+                success: true
+                data:
+                  status: healthy
+                  services:
+                    mysql: up
+                    redis: up
+                request_id: "550e8400-e29b-41d4-a716-446655440000"
+        '503':
+          description: One or more services unhealthy
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/X-Request-ID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                error:
+                  code: SERVICE_UNHEALTHY
+                  message: "One or more services are unavailable"
+                  details:
+                    services:
+                      mysql: up
+                      redis: down
+                request_id: "550e8400-e29b-41d4-a716-446655440001"
+
+  /events:
+    get:
+      tags:
+        - Events
+      summary: List Events
+      description: Get paginated list of published events (public endpoint)
+      operationId: listEvents
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: per_page
+          in: query
+          schema:
+            type: integer
+            default: 15
+            maximum: 100
+      responses:
+        '200':
+          description: Paginated event list
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/X-Request-ID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventListResponse'
+              example:
+                success: true
+                data:
+                  - id: 1
+                    title: "Tech Conference 2026"
+                    description: "Annual technology conference"
+                    starts_at: "2026-06-01T09:00:00Z"
+                    ends_at: "2026-06-01T18:00:00Z"
+                    capacity: 100
+                    reserved_count: 45
+                    remaining_capacity: 55
+                    status: PUBLISHED
+                    created_at: "2026-01-01T10:00:00Z"
+                meta:
+                  current_page: 1
+                  last_page: 1
+                  per_page: 15
+                  total: 1
+                request_id: "550e8400-e29b-41d4-a716-446655440002"
+
+    post:
+      tags:
+        - Events
+      summary: Create Event
+      description: |
+        Create a new event (requires authentication).
+        
+        **Note**: In current scope, any authenticated user can create events. 
+        Role-based access control (admin role) is out of scope.
+      operationId: createEvent
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateEventRequest'
+            example:
+              title: "Tech Conference 2026"
+              description: "Annual technology conference"
+              starts_at: "2026-06-01T09:00:00Z"
+              ends_at: "2026-06-01T18:00:00Z"
+              capacity: 100
+      responses:
+        '201':
+          description: Event created successfully
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/X-Request-ID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventResponse'
+              example:
+                success: true
+                data:
+                  id: 1
+                  title: "Tech Conference 2026"
+                  description: "Annual technology conference"
+                  starts_at: "2026-06-01T09:00:00Z"
+                  ends_at: "2026-06-01T18:00:00Z"
+                  capacity: 100
+                  reserved_count: 0
+                  remaining_capacity: 100
+                  status: PUBLISHED
+                  created_at: "2026-01-06T10:00:00Z"
+                request_id: "550e8400-e29b-41d4-a716-446655440003"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          description: Validation failed
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/X-Request-ID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                error:
+                  code: VALIDATION_ERROR
+                  message: "The given data was invalid."
+                  details:
+                    capacity:
+                      - "The capacity field must be at least 1."
+                    ends_at:
+                      - "The ends at field must be a date after starts at."
+                request_id: "550e8400-e29b-41d4-a716-446655440004"
+
+  /events/{id}:
+    get:
+      tags:
+        - Events
+      summary: Get Event Details
+      description: Get event details including remaining capacity (public endpoint)
+      operationId: getEvent
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Event details
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/X-Request-ID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventResponse'
+              example:
+                success: true
+                data:
+                  id: 1
+                  title: "Tech Conference 2026"
+                  description: "Annual technology conference"
+                  starts_at: "2026-06-01T09:00:00Z"
+                  ends_at: "2026-06-01T18:00:00Z"
+                  capacity: 100
+                  reserved_count: 45
+                  remaining_capacity: 55
+                  status: PUBLISHED
+                  created_at: "2026-01-01T10:00:00Z"
+                request_id: "550e8400-e29b-41d4-a716-446655440005"
+        '404':
+          description: Event not found
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/X-Request-ID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                error:
+                  code: EVENT_NOT_FOUND
+                  message: "Event not found"
+                  details: {}
+                request_id: "550e8400-e29b-41d4-a716-446655440006"
+
+  /events/{id}/reservations:
+    post:
+      tags:
+        - Reservations
+      summary: Create Reservation
+      description: |
+        Reserve a spot in an event.
+        
+        **Idempotency**: Supports `Idempotency-Key` header (optional).
+        - If the same key is used within 24 hours, cached response is returned
+        - Response includes `X-Idempotency-Replayed: true` header on replay
+        - Key format: 1-256 chars, alphanumeric + dash/underscore
+        
+        **Rate Limit**: 10 requests per minute per user.
+        
+        **Note**: Idempotency is ONLY supported on this endpoint.
+      operationId: createReservation
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: Event ID
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 256
+            pattern: '^[a-zA-Z0-9_-]+$'
+          description: |
+            Unique key for idempotent request.
+            - Format: 1-256 chars, alphanumeric + dash/underscore
+            - TTL: 24 hours
+            - Scope: Only for this endpoint
+          example: "reserve-event-1-user-42-uuid-abc123"
+      responses:
+        '201':
+          description: Reservation created successfully
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/X-Request-ID'
+            X-Idempotency-Replayed:
+              schema:
+                type: string
+                enum: ['true']
+              description: Present with value "true" if response is replayed from cache
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReservationResponse'
+              example:
+                success: true
+                data:
+                  id: 1
+                  event:
+                    id: 1
+                    title: "Tech Conference 2026"
+                    capacity: 100
+                    reserved_count: 46
+                    remaining_capacity: 54
+                    status: PUBLISHED
+                  status: CONFIRMED
+                  canceled_at: null
+                  created_at: "2026-01-06T10:30:00Z"
+                request_id: "550e8400-e29b-41d4-a716-446655440007"
+        '400':
+          description: Invalid Idempotency-Key format
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/X-Request-ID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                error:
+                  code: VALIDATION_ERROR
+                  message: "Invalid Idempotency-Key format"
+                  details: {}
+                request_id: "550e8400-e29b-41d4-a716-446655440008"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/EventNotFound'
+        '409':
+          description: Conflict - Event full or reservation exists
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/X-Request-ID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                event_full:
+                  summary: Event capacity reached
+                  value:
+                    success: false
+                    error:
+                      code: EVENT_FULL
+                      message: "Event capacity has been reached"
+                      details: {}
+                    request_id: "550e8400-e29b-41d4-a716-446655440009"
+                reservation_exists:
+                  summary: User already has reservation
+                  value:
+                    success: false
+                    error:
+                      code: RESERVATION_EXISTS
+                      message: "You already have a reservation for this event"
+                      details: {}
+                    request_id: "550e8400-e29b-41d4-a716-446655440010"
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /me/reservations:
+    get:
+      tags:
+        - Reservations
+      summary: List User's Reservations
+      description: Get paginated list of authenticated user's reservations
+      operationId: listUserReservations
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [confirmed, canceled]
+          description: Filter by reservation status
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: per_page
+          in: query
+          schema:
+            type: integer
+            default: 15
+            maximum: 100
+      responses:
+        '200':
+          description: Paginated reservation list
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/X-Request-ID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReservationListResponse'
+              example:
+                success: true
+                data:
+                  - id: 1
+                    event:
+                      id: 1
+                      title: "Tech Conference 2026"
+                      capacity: 100
+                      reserved_count: 46
+                      remaining_capacity: 54
+                      status: PUBLISHED
+                    status: CONFIRMED
+                    canceled_at: null
+                    created_at: "2026-01-06T10:30:00Z"
+                meta:
+                  current_page: 1
+                  last_page: 1
+                  per_page: 15
+                  total: 1
+                request_id: "550e8400-e29b-41d4-a716-446655440011"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /reservations/{id}/cancel:
+    post:
+      tags:
+        - Reservations
+      summary: Cancel Reservation
+      description: |
+        Cancel a reservation. Only the owner can cancel their reservation.
+        
+        **Rate Limit**: 10 requests per minute per user.
+        
+        **Note**: Idempotency is NOT supported on this endpoint.
+      operationId: cancelReservation
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: Reservation ID
+      responses:
+        '200':
+          description: Reservation canceled successfully
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/X-Request-ID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReservationResponse'
+              example:
+                success: true
+                data:
+                  id: 1
+                  event:
+                    id: 1
+                    title: "Tech Conference 2026"
+                    capacity: 100
+                    reserved_count: 45
+                    remaining_capacity: 55
+                    status: PUBLISHED
+                  status: CANCELED
+                  canceled_at: "2026-01-06T11:00:00Z"
+                  created_at: "2026-01-06T10:30:00Z"
+                request_id: "550e8400-e29b-41d4-a716-446655440012"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Access denied - not owner
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/X-Request-ID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                error:
+                  code: FORBIDDEN
+                  message: "You are not authorized to cancel this reservation"
+                  details: {}
+                request_id: "550e8400-e29b-41d4-a716-446655440013"
+        '404':
+          description: Reservation not found
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/X-Request-ID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                error:
+                  code: RESERVATION_NOT_FOUND
+                  message: "Reservation not found"
+                  details: {}
+                request_id: "550e8400-e29b-41d4-a716-446655440014"
+        '409':
+          description: Reservation already canceled
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/X-Request-ID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                error:
+                  code: ALREADY_CANCELED
+                  message: "Reservation has already been canceled"
+                  details: {}
+                request_id: "550e8400-e29b-41d4-a716-446655440015"
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: "Sanctum Token"
+      description: |
+        Laravel Sanctum Bearer Token.
+        
+        Example: `Authorization: Bearer 1|abc123xyz...`
+
+  headers:
+    X-Request-ID:
+      description: Unique request identifier (UUID v4), server-generated
+      schema:
+        type: string
+        format: uuid
+      example: "550e8400-e29b-41d4-a716-446655440000"
+
+  schemas:
+    # Base Response Schemas
+    SuccessResponse:
+      type: object
+      required:
+        - success
+        - data
+        - request_id
+      properties:
+        success:
+          type: boolean
+          enum: [true]
+          description: Always true for successful responses
+        data:
+          type: object
+          description: Response payload
+        meta:
+          type: object
+          description: Pagination metadata (when applicable)
+        request_id:
+          type: string
+          format: uuid
+          description: Unique request identifier
+
+    ErrorResponse:
+      type: object
+      required:
+        - success
+        - error
+        - request_id
+      properties:
+        success:
+          type: boolean
+          enum: [false]
+          description: Always false for error responses
+        error:
+          $ref: '#/components/schemas/ErrorObject'
+        request_id:
+          type: string
+          format: uuid
+          description: Unique request identifier
+
+    ErrorObject:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          description: Machine-readable error code
+          enum:
+            - EVENT_NOT_FOUND
+            - EVENT_FULL
+            - RESERVATION_EXISTS
+            - RESERVATION_NOT_FOUND
+            - ALREADY_CANCELED
+            - FORBIDDEN
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - RATE_LIMITED
+            - SERVICE_UNHEALTHY
+            - INTERNAL_ERROR
+        message:
+          type: string
+          description: Human-readable error message
+        details:
+          type: object
+          description: Additional error details (validation errors, etc.)
+
+    # Event Schemas
+    Event:
+      type: object
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        description:
+          type: string
+          nullable: true
+        starts_at:
+          type: string
+          format: date-time
+          description: ISO8601 format, UTC timezone
+        ends_at:
+          type: string
+          format: date-time
+          description: ISO8601 format, UTC timezone
+        capacity:
+          type: integer
+          minimum: 1
+        reserved_count:
+          type: integer
+          minimum: 0
+        remaining_capacity:
+          type: integer
+          minimum: 0
+          description: Calculated as capacity - reserved_count
+        status:
+          type: string
+          enum: [PUBLISHED]
+        created_at:
+          type: string
+          format: date-time
+
+    CreateEventRequest:
+      type: object
+      required:
+        - title
+        - starts_at
+        - ends_at
+        - capacity
+      properties:
+        title:
+          type: string
+          maxLength: 255
+        description:
+          type: string
+          nullable: true
+        starts_at:
+          type: string
+          format: date-time
+          description: Must be in the future
+        ends_at:
+          type: string
+          format: date-time
+          description: Must be after starts_at
+        capacity:
+          type: integer
+          minimum: 1
+
+    EventResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessResponse'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/Event'
+
+    EventListResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessResponse'
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/Event'
+            meta:
+              $ref: '#/components/schemas/PaginationMeta'
+
+    # Reservation Schemas
+    Reservation:
+      type: object
+      properties:
+        id:
+          type: integer
+        event:
+          $ref: '#/components/schemas/Event'
+        status:
+          type: string
+          enum: [CONFIRMED, CANCELED]
+        canceled_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+
+    ReservationResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessResponse'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/Reservation'
+
+    ReservationListResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessResponse'
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/Reservation'
+            meta:
+              $ref: '#/components/schemas/PaginationMeta'
+
+    # Health Schemas
+    HealthyResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessResponse'
+        - type: object
+          properties:
+            data:
+              type: object
+              properties:
+                status:
+                  type: string
+                  enum: [healthy]
+                services:
+                  type: object
+                  properties:
+                    mysql:
+                      type: string
+                      enum: [up]
+                    redis:
+                      type: string
+                      enum: [up]
+
+    # Pagination
+    PaginationMeta:
+      type: object
+      properties:
+        current_page:
+          type: integer
+        last_page:
+          type: integer
+        per_page:
+          type: integer
+        total:
+          type: integer
+
+  responses:
+    Unauthorized:
+      description: Authentication required
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/X-Request-ID'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            error:
+              code: UNAUTHORIZED
+              message: "Unauthenticated."
+              details: {}
+            request_id: "550e8400-e29b-41d4-a716-446655440099"
+
+    EventNotFound:
+      description: Event not found
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/X-Request-ID'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            error:
+              code: EVENT_NOT_FOUND
+              message: "Event not found"
+              details: {}
+            request_id: "550e8400-e29b-41d4-a716-446655440098"
+
+    RateLimited:
+      description: Rate limit exceeded
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/X-Request-ID'
+        Retry-After:
+          schema:
+            type: integer
+          description: Seconds until rate limit resets
+          example: 45
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            error:
+              code: RATE_LIMITED
+              message: "Too many requests. Please try again later."
+              details:
+                retry_after_seconds: 45
+            request_id: "550e8400-e29b-41d4-a716-446655440097"
